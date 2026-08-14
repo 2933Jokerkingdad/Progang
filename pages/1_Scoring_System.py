@@ -4,10 +4,11 @@ import plotly.graph_objects as go
 import plotly.express as px
 from datetime import datetime, timedelta
 import numpy as np
-import cv2
 import mediapipe as mp
 from collections import deque
 from scipy.spatial import distance
+
+# cv2 will be imported lazily when monitoring is active to avoid system dependency issues
 
 st.set_page_config(
     page_title="Scoring System - DriveAlert",
@@ -460,33 +461,205 @@ with tab1:
             camera_input = st.camera_input("Take a photo or video frame")
             
             if camera_input is not None:
-                # Convert uploaded image to OpenCV format
-                file_bytes = np.asarray(bytearray(camera_input.read()), dtype=np.uint8)
-                frame = cv2.imdecode(file_bytes, 1)
-                
-                # Process frame
-                detector = st.session_state.drowsiness_detector
-                metrics = detector.process_frame(frame)
-                score, risk_level = detector.calculate_drowsiness_score(metrics)
-                
-                # Store in history
-                st.session_state.metrics_history.append({
-                    'score': score,
-                    'timestamp': datetime.now(),
-                    'metrics': metrics
-                })
-                
-                # Display results
-                with camera_col:
-                    # Show marked frame
-                    marked_frame_rgb = cv2.cvtColor(metrics['marked_frame'], cv2.COLOR_BGR2RGB)
-                    camera_placeholder.image(marked_frame_rgb, use_column_width=True)
+                try:
+                    import cv2
+                    # Convert uploaded image to OpenCV format
+                    file_bytes = np.asarray(bytearray(camera_input.read()), dtype=np.uint8)
+                    frame = cv2.imdecode(file_bytes, 1)
                     
-                    # Frame info
-                    frame_info = f"**Frame Processing:** {detector.frame_count} | FPS: ~30 | Face: {'✓ Detected' if metrics['face_detected'] else '✗ Not Detected'}"
-                    frame_info_placeholder.markdown(frame_info)
+                    # Process frame
+                    detector = st.session_state.drowsiness_detector
+                    metrics = detector.process_frame(frame)
+                    score, risk_level = detector.calculate_drowsiness_score(metrics)
+                    
+                    # Store in history
+                    st.session_state.metrics_history.append({
+                        'score': score,
+                        'timestamp': datetime.now(),
+                        'metrics': metrics
+                    })
+                    
+                    # Display results
+                    with camera_col:
+                        # Show marked frame
+                        marked_frame_rgb = cv2.cvtColor(metrics['marked_frame'], cv2.COLOR_BGR2RGB)
+                        camera_placeholder.image(marked_frame_rgb, use_column_width=True)
+                        
+                        # Frame info
+                        frame_info = f"**Frame Processing:** {detector.frame_count} | FPS: ~30 | Face: {'✓ Detected' if metrics['face_detected'] else '✗ Not Detected'}"
+                        frame_info_placeholder.markdown(frame_info)
+                    
+                    with score_col:
+                        # Display score prominently
+                        if score < 40:
+                            color = "🟢"
+                        elif score < 70:
+                            color = "🟡"
+                        else:
+                            color = "🔴"
+                        
+                        score_placeholder.markdown(f"""
+                        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+                                    padding: 2em; border-radius: 1em; color: white; text-align: center;">
+                            <h2 style="margin: 0; font-size: 2.5em;">{int(score)}/100</h2>
+                            <p style="margin: 0.5em 0; font-size: 0.9em;">Drowsiness Score</p>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        
+                        risk_placeholder.markdown(f"""
+                        <div style="padding: 1em; border-radius: 0.5em; text-align: center; font-size: 1.2em; font-weight: bold;">
+                            {risk_level}
+                        </div>
+                        """, unsafe_allow_html=True)
+                        
+                        # Alerts
+                        alert_text = ""
+                        if score >= 70:
+                            alert_text = "🚨 **HIGH DROWSINESS DETECTED**\nPull over immediately and rest!"
+                        elif score >= 40:
+                            alert_text = "⚠️ **DROWSINESS WARNING**\nConsider taking a break!"
+                        
+                        if alert_text:
+                            alert_placeholder.warning(alert_text)
+                        else:
+                            alert_placeholder.success("✅ No alerts - Stay alert!")
+                    
+                    # Detailed metrics section
+                    st.markdown("---")
+                    st.markdown("### 📈 Live Metrics Analysis")
+                    
+                    metrics_col1, metrics_col2, metrics_col3 = st.columns(3)
+                    
+                    with metrics_col1:
+                        st.markdown(f"""
+                        **👁️ Eye Status:** {'CLOSED' if metrics['eyes_closed'] else 'OPEN'}
+                        
+                        📐 Left EAR: {metrics['left_ear']:.3f}
+                        
+                        📐 Right EAR: {metrics['right_ear']:.3f}
+                        
+                        ⏱️ Closure Duration: {metrics['eye_closure_duration']} frames
+                        """)
+                    
+                    with metrics_col2:
+                        st.markdown(f"""
+                        **😮 Yawning:** {'DETECTED ⚠️' if metrics['yawning'] else 'NOT DETECTED ✓'}
+                        
+                        📊 Mouth Aspect Ratio: {metrics['mar']:.3f}
+                        
+                        **🧑 Head Position:**
+                        
+                        Pitch (Nod): {metrics['pitch']:.1f}°
+                        
+                        Yaw (Turn): {metrics['yaw']:.1f}°
+                        """)
+                    
+                    with metrics_col3:
+                        st.markdown(f"""
+                        **👀 Blink Status:** {'ABNORMAL ⚠️' if metrics['blink_abnormal'] else 'NORMAL ✓'}
+                        
+                        Rate: {metrics['blink_frequency']:.1f}/min
+                        
+                        **📷 Face:** {'DETECTED ✓' if metrics['face_detected'] else 'NOT DETECTED ✗'}
+                        
+                        **📊 PERCLOS:** {metrics['perclos']*100:.1f}%
+                        """)
+                    
+                    # Factor contribution visualization
+                    st.markdown("---")
+                    st.markdown("### 🔍 Score Breakdown by Factor")
+                    
+                    # Calculate individual factor contributions
+                    eye_score = 0
+                    if metrics['eyes_closed']:
+                        closure_frames = metrics['eye_closure_duration']
+                        eye_score = min(100, (closure_frames / 10) * 100)
+                    eye_score += metrics['perclos'] * 100 * 0.5
+                    eye_score = min(100, eye_score)
+                    eye_contribution = eye_score * 0.40
+                    
+                    yawn_score = 80 if metrics['yawning'] else 0
+                    yawn_contribution = yawn_score * 0.20
+                    
+                    head_score = 70 if metrics['head_nodding'] else (50 if abs(metrics['pitch']) > 15 else (30 if abs(metrics['pitch']) > 10 else 0))
+                    head_contribution = head_score * 0.20
+                    
+                    blink_score = 60 if metrics['blink_abnormal'] else 0
+                    blink_contribution = blink_score * 0.10
+                    
+                    face_score = 100 if metrics['face_detected'] else 0
+                    face_contribution = face_score * 0.10
+                    
+                    # Create breakdown dataframe
+                    breakdown_data = {
+                        'Factor': ['Eye Closure/PERCLOS', 'Yawning', 'Head Position', 'Blink Behavior', 'Face Tracking'],
+                        'Weight': ['40%', '20%', '20%', '10%', '10%'],
+                        'Score': [eye_score, yawn_score, head_score, blink_score, face_score],
+                        'Contribution': [eye_contribution, yawn_contribution, head_contribution, blink_contribution, face_contribution]
+                    }
+                    
+                    breakdown_df = pd.DataFrame(breakdown_data)
+                    
+                    # Display as progress bars
+                    for idx, row in breakdown_df.iterrows():
+                        col1, col2, col3 = st.columns([2, 1, 1])
+                        with col1:
+                            st.progress(row['Score'] / 100, text=f"{row['Factor']} ({row['Weight']})")
+                        with col2:
+                            st.caption(f"Score: {int(row['Score'])}")
+                        with col3:
+                            st.caption(f"→ {row['Contribution']:.1f}")
+                    
+                    # Session summary
+                    if len(st.session_state.metrics_history) > 0:
+                        st.markdown("---")
+                        st.markdown("### 📋 Session Summary")
+                        
+                        history_scores = [m['score'] for m in st.session_state.metrics_history]
+                        
+                        sum_col1, sum_col2, sum_col3, sum_col4 = st.columns(4)
+                        with sum_col1:
+                            st.metric("Current Score", f"{int(score)}")
+                        with sum_col2:
+                            st.metric("Average Score", f"{int(np.mean(history_scores))}")
+                        with sum_col3:
+                            st.metric("Peak Score", f"{int(np.max(history_scores))}")
+                        with sum_col4:
+                            st.metric("Frames Analyzed", len(st.session_state.metrics_history))
+                        
+                        # Score trend chart
+                        fig = go.Figure()
+                        fig.add_trace(go.Scatter(
+                            y=history_scores,
+                            mode='lines+markers',
+                            name='Drowsiness Score',
+                            line=dict(color='#667eea', width=2),
+                            fill='tozeroy'
+                        ))
+                        fig.add_hline(y=40, line_dash="dash", line_color="orange", annotation_text="Warning Threshold")
+                        fig.add_hline(y=70, line_dash="dash", line_color="red", annotation_text="Critical Threshold")
+                        fig.update_layout(
+                            title="Score Trend During Session",
+                            xaxis_title="Frame",
+                            yaxis_title="Score",
+                            height=300,
+                            template='plotly_light',
+                            hovermode='x unified'
+                        )
+                        st.plotly_chart(fig, use_container_width=True)
                 
-                with score_col:
+                except ImportError:
+                    st.error("⚠️ OpenCV (cv2) is not installed or has missing dependencies")
+                    st.info("""
+                    This can happen when:
+                    - System dependencies for OpenCV are missing
+                    - Running on a headless environment
+                    
+                    Try refreshing the page or reinstalling dependencies.
+                    """)
+                except Exception as e:
+                    st.error(f"⚠️ Error processing camera frame: {str(e)}")
+                    st.info("Please try taking another photo or refreshing the page.")
                     # Display score prominently
                     if score < 40:
                         color = "🟢"
