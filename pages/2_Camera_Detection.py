@@ -1,8 +1,9 @@
 import streamlit as st
-import cv2
 import numpy as np
 from datetime import datetime
 import time
+
+# cv2 will be imported lazily when camera is enabled to avoid system dependency issues
 
 st.set_page_config(
     page_title="Camera Detection - DriveAlert",
@@ -100,108 +101,114 @@ with st.sidebar:
 
 # Main detection area
 if camera_enabled:
-    st.subheader("Live Camera Feed")
-    
-    # Create two columns for camera feed and real-time stats
-    camera_col, stats_col = st.columns([2, 1])
-    
-    with camera_col:
-        # Camera feed placeholder
-        st.info("""
-        **Camera Access Needed**
+    try:
+        import cv2
+    except ImportError:
+        st.error("⚠️ OpenCV (cv2) is not available in this environment")
+        st.info("The drowsiness detection system requires OpenCV. Please check your environment setup.")
+    else:
+        st.subheader("Live Camera Feed")
         
-        To use real-time detection:
-        1. Make sure you grant camera permissions
-        2. Position your face clearly in the frame
-        3. Keep adequate lighting
-        4. Look at the road ahead (natural driving position)
+        # Create two columns for camera feed and real-time stats
+        camera_col, stats_col = st.columns([2, 1])
         
-        🟢 **Ready to detect drowsiness in real-time**
-        """)
+        with camera_col:
+            # Camera feed placeholder
+            st.info("""
+            **Camera Access Needed**
+            
+            To use real-time detection:
+            1. Make sure you grant camera permissions
+            2. Position your face clearly in the frame
+            3. Keep adequate lighting
+            4. Look at the road ahead (natural driving position)
+            
+            🟢 **Ready to detect drowsiness in real-time**
+            """)
+            
+            # Placeholder for video feed
+            frame_placeholder = st.empty()
+            
+            # Generate a dummy frame for demo purposes
+            dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
+            dummy_frame[:] = (50, 50, 50)  # Dark gray background
+            
+            # Add text to dummy frame
+            cv2.putText(dummy_frame, "DEMO MODE", (150, 240), 
+                       cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 255), 3)
+            cv2.putText(dummy_frame, "Camera feed would appear here", (80, 300),
+                       cv2.FONT_HERSHEY_SIMPLEX, 1, (100, 100, 100), 2)
+            cv2.putText(dummy_frame, "Frame: 0 FPS", (10, 30),
+                       cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            
+            # Display frame
+            frame_placeholder.image(cv2.cvtColor(dummy_frame, cv2.COLOR_BGR2RGB), 
+                                   channels="RGB", use_column_width=True)
         
-        # Placeholder for video feed
-        frame_placeholder = st.empty()
+        with stats_col:
+            st.subheader("📊 Real-Time Metrics")
+            
+            # Demo metrics
+            metric1, metric2 = st.columns(1)
+            with metric1:
+                st.metric("Drowsiness Score", "35", "-5", delta_color="inverse")
+                st.metric("Eye Closure", "120ms", "Normal")
+                st.metric("Blink Rate", "18/min", "Normal")
+                st.metric("Head Position", "Straight", "✓")
+                st.metric("Face Detected", "Yes", "✓")
+                st.metric("FPS", "28", "Stable")
         
-        # Generate a dummy frame for demo purposes
-        dummy_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        dummy_frame[:] = (50, 50, 50)  # Dark gray background
+        st.divider()
         
-        # Add text to dummy frame
-        cv2.putText(dummy_frame, "DEMO MODE", (150, 240), 
-                   cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 255, 255), 3)
-        cv2.putText(dummy_frame, "Camera feed would appear here", (80, 300),
-                   cv2.FONT_HERSHEY_SIMPLEX, 1, (100, 100, 100), 2)
-        cv2.putText(dummy_frame, "Frame: 0 FPS", (10, 30),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        # Detailed analysis section
+        col1, col2 = st.columns(2)
         
-        # Display frame
-        frame_placeholder.image(cv2.cvtColor(dummy_frame, cv2.COLOR_BGR2RGB), 
-                               channels="RGB", use_column_width=True)
-    
-    with stats_col:
-        st.subheader("📊 Real-Time Metrics")
+        with col1:
+            st.subheader("👁️ Eye Analysis")
+            st.markdown("""
+            <div class="stats-box">
+            <strong>Left Eye:</strong> Open, 95% confidence<br>
+            <strong>Right Eye:</strong> Open, 92% confidence<br>
+            <strong>Eye Aspect Ratio:</strong> 0.35 (Normal)<br>
+            <strong>Last Blink:</strong> 0.8 seconds ago
+            </div>
+            """, unsafe_allow_html=True)
+            
+            # Eye blink history chart
+            st.caption("Blink History (Last 30 seconds)")
+            blink_data = np.random.randint(0, 2, 30)
+            st.bar_chart(blink_data, height=200)
         
-        # Demo metrics
-        metric1, metric2 = st.columns(1)
-        with metric1:
-            st.metric("Drowsiness Score", "35", "-5", delta_color="inverse")
-            st.metric("Eye Closure", "120ms", "Normal")
-            st.metric("Blink Rate", "18/min", "Normal")
-            st.metric("Head Position", "Straight", "✓")
-            st.metric("Face Detected", "Yes", "✓")
-            st.metric("FPS", "28", "Stable")
-    
-    st.divider()
-    
-    # Detailed analysis section
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.subheader("👁️ Eye Analysis")
-        st.markdown("""
-        <div class="stats-box">
-        <strong>Left Eye:</strong> Open, 95% confidence<br>
-        <strong>Right Eye:</strong> Open, 92% confidence<br>
-        <strong>Eye Aspect Ratio:</strong> 0.35 (Normal)<br>
-        <strong>Last Blink:</strong> 0.8 seconds ago
-        </div>
-        """, unsafe_allow_html=True)
+        with col2:
+            st.subheader("🔄 Head Position")
+            st.markdown("""
+            <div class="stats-box">
+            <strong>Yaw (Left-Right):</strong> -2.3° (Slight left)<br>
+            <strong>Pitch (Up-Down):</strong> -1.1° (Slight down)<br>
+            <strong>Roll (Tilt):</strong> 0.5° (Neutral)<br>
+            <strong>Head Nods Detected:</strong> 0 (Last 30s)
+            </div>
+            """, unsafe_allow_html=True)
+            
+            # Head movement visualization
+            st.caption("Head Position Stability")
+            movement_data = np.random.randn(30).cumsum()
+            st.line_chart(movement_data, height=200)
         
-        # Eye blink history chart
-        st.caption("Blink History (Last 30 seconds)")
-        blink_data = np.random.randint(0, 2, 30)
-        st.bar_chart(blink_data, height=200)
-    
-    with col2:
-        st.subheader("🔄 Head Position")
-        st.markdown("""
-        <div class="stats-box">
-        <strong>Yaw (Left-Right):</strong> -2.3° (Slight left)<br>
-        <strong>Pitch (Up-Down):</strong> -1.1° (Slight down)<br>
-        <strong>Roll (Tilt):</strong> 0.5° (Neutral)<br>
-        <strong>Head Nods Detected:</strong> 0 (Last 30s)
-        </div>
-        """, unsafe_allow_html=True)
+        st.divider()
         
-        # Head movement visualization
-        st.caption("Head Position Stability")
-        movement_data = np.random.randn(30).cumsum()
-        st.line_chart(movement_data, height=200)
-    
-    st.divider()
-    
-    # Session summary
-    st.subheader("📈 Session Summary")
-    
-    session_col1, session_col2, session_col3, session_col4 = st.columns(4)
-    with session_col1:
-        st.metric("Session Duration", "2m 34s", "Active")
-    with session_col2:
-        st.metric("Avg Score", "28", "Alert")
-    with session_col3:
-        st.metric("Peak Score", "52", "Drowsy")
-    with session_col4:
-        st.metric("Alerts Triggered", "0", "None")
+        # Session summary
+        st.subheader("📈 Session Summary")
+        
+        session_col1, session_col2, session_col3, session_col4 = st.columns(4)
+        with session_col1:
+            st.metric("Session Duration", "2m 34s", "Active")
+        with session_col2:
+            st.metric("Avg Score", "28", "Alert")
+        with session_col3:
+            st.metric("Peak Score", "52", "Drowsy")
+        with session_col4:
+            st.metric("Alerts Triggered", "0", "None")
 
 else:
     # When camera is disabled - show info and setup guide
