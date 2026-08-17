@@ -8,7 +8,7 @@ authors = [{name = "Progang Development Team"}]
 dependencies = [
     "streamlit>=1.61.1",
     "opencv-python>=4.8.0",
-    "mediapipe>=0.10.0",
+    "mediapipe>=1.0.1",
     "numpy>=1.24.0",
     "pandas>=2.0.0",
     "plotly>=5.14.0",
